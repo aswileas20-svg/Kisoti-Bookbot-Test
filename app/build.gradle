@@ -1,24 +1,31 @@
 
-pluginManagement {
-    repositories {
-        google()
-        mavenCentral()
-        gradlePluginPortal()
-    }
+plugins {
+    id 'com.android.application'
 }
 
-dependencyResolutionManagement {
-    repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
+android {
+    namespace 'com.kisotis.bookbottest'
+    compileSdk 35
 
-    repositories {
-        google()
-        mavenCentral()
-        maven {
-            url 'https://jitpack.io'
+    defaultConfig {
+        applicationId 'com.kisotis.bookbottest'
+        minSdk 26
+        targetSdk 35
+
+        versionCode 1
+        versionName '1.0'
+
+        ndk {
+            abiFilters 'armeabi-v7a', 'arm64-v8a'
         }
     }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
 }
 
-rootProject.name = "Kisoti-Bookbot-Test"
-
-include ':app'
+dependencies {
+    implementation 'com.github.k2-fsa:sherpa-onnx:v1.13.5'
+}
