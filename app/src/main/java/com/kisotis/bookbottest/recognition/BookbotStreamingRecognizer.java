@@ -1,118 +1,155 @@
 
 package com.kisotis.bookbottest.recognition;
 
+import java.io.File;
+
 import com.k2fsa.sherpa.onnx.OnlineModelConfig;
 import com.k2fsa.sherpa.onnx.OnlineRecognizer;
 import com.k2fsa.sherpa.onnx.OnlineRecognizerConfig;
 import com.k2fsa.sherpa.onnx.OnlineStream;
 import com.k2fsa.sherpa.onnx.OnlineTransducerModelConfig;
 
-import java.io.File;
-
-public final class BookbotStreamingRecognizer {
-
-    public static final int SAMPLE_RATE = 16000;
+public class BookbotStreamingRecognizer {
 
     private OnlineRecognizer recognizer;
     private OnlineStream stream;
 
-    public BookbotStreamingRecognizer(File modelDirectory)
-            throws Exception {
+    private boolean closed = false;
 
-        if (modelDirectory == null ||
-                !modelDirectory.isDirectory()) {
-            throw new IllegalArgumentException(
-                    "Model directory not found"
+    public BookbotStreamingRecognizer(String modelDirectory) {
+
+        String stage = "Kuanza uchunguzi";
+
+        try {
+            File directory = new File(modelDirectory);
+
+            stage = "Kukagua folder ya model";
+
+            if (!directory.exists() || !directory.isDirectory()) {
+                throw new Exception(
+                    "Folder ya model haipo: " + modelDirectory
+                );
+            }
+
+            File encoder = new File(directory,
+                "encoder-epoch-40-avg-7-chunk-16-left-128.int8.ort");
+
+            File decoder = new File(directory,
+                "decoder-epoch-40-avg-7-chunk-16-left-128.int8.ort");
+
+            File joiner = new File(directory,
+                "joiner-epoch-40-avg-7-chunk-16-left-128.int8.ort");
+
+            File tokens = new File(directory, "tokens.txt");
+
+            stage = "Kukagua mafaili ya model";
+
+            checkFile(encoder);
+            checkFile(decoder);
+            checkFile(joiner);
+            checkFile(tokens);
+
+            stage = "Kuunda Transducer Model Config";
+
+            OnlineTransducerModelConfig transducer =
+                new OnlineTransducerModelConfig();
+
+            transducer.setEncoder(encoder.getAbsolutePath());
+            transducer.setDecoder(decoder.getAbsolutePath());
+            transducer.setJoiner(joiner.getAbsolutePath());
+
+            stage = "Kuunda Online Model Config";
+
+            OnlineModelConfig model = new OnlineModelConfig();
+
+            model.setTransducer(transducer);
+            model.setTokens(tokens.getAbsolutePath());
+            model.setNumThreads(1);
+            model.setDebug(false);
+
+            stage = "Kuunda Online Recognizer Config";
+
+            OnlineRecognizerConfig config =
+                new OnlineRecognizerConfig();
+
+            config.setModelConfig(model);
+            config.setDecodingMethod("greedy_search");
+            config.setEnableEndpoint(true);
+
+            stage = "Kuanzisha OnlineRecognizer";
+
+            recognizer = new OnlineRecognizer(null, config);
+
+            stage = "Kuunda Online Stream";
+
+            stream = recognizer.createStream("");
+
+        } catch (Throwable error) {
+
+            releaseResources();
+
+            String message =
+                "MODEL INITIALIZATION FAILED\n" +
+                "Hatua: " + stage + "\n" +
+                "Hitilafu: " + error.getClass().getSimpleName() +
+                "\nMaelezo: " + error.getMessage();
+
+            throw new IllegalStateException(message, error);
+        }
+    }
+
+    private void checkFile(File file) throws Exception {
+
+        if (!file.exists()) {
+            throw new Exception(
+                "Faili halipo: " + file.getName()
             );
         }
 
-        String encoder = new File(
-                modelDirectory,
-                "encoder-epoch-40-avg-7-chunk-16-left-128.int8.ort"
-        ).getAbsolutePath();
+        if (!file.isFile()) {
+            throw new Exception(
+                "Si faili halali: " + file.getName()
+            );
+        }
 
-        String decoder = new File(
-                modelDirectory,
-                "decoder-epoch-40-avg-7-chunk-16-left-128.int8.ort"
-        ).getAbsolutePath();
-
-        String joiner = new File(
-                modelDirectory,
-                "joiner-epoch-40-avg-7-chunk-16-left-128.int8.ort"
-        ).getAbsolutePath();
-
-        String tokens = new File(
-                modelDirectory,
-                "tokens.txt"
-        ).getAbsolutePath();
-
-        checkFile(encoder);
-        checkFile(decoder);
-        checkFile(joiner);
-        checkFile(tokens);
-
-        OnlineTransducerModelConfig transducer =
-                new OnlineTransducerModelConfig();
-
-        transducer.setEncoder(encoder);
-        transducer.setDecoder(decoder);
-        transducer.setJoiner(joiner);
-
-        OnlineModelConfig model =
-                new OnlineModelConfig();
-
-        model.setTransducer(transducer);
-        model.setTokens(tokens);
-        model.setNumThreads(1);
-        model.setDebug(false);
-
-        OnlineRecognizerConfig config =
-                new OnlineRecognizerConfig();
-
-        config.setModelConfig(model);
-        config.setDecodingMethod("greedy_search");
-        config.setEnableEndpoint(true);
-
-        recognizer = new OnlineRecognizer(null, config);
-
-        stream = recognizer.createStream("");
-    }
-
-    private void checkFile(String path) {
-        File file = new File(path);
-
-        if (!file.exists() ||
-                !file.isFile() ||
-                file.length() == 0) {
-            throw new IllegalArgumentException(
-                    "Missing model file: " + path
+        if (file.length() <= 0) {
+            throw new Exception(
+                "Faili lina ukubwa wa sifuri: " + file.getName()
             );
         }
     }
 
     public synchronized String acceptAudio(float[] samples) {
 
-        if (recognizer == null || stream == null) {
+        if (closed || recognizer == null || stream == null) {
             throw new IllegalStateException(
-                    "Recognizer is closed"
+                "Recognizer haijaanzishwa au imefungwa."
             );
         }
 
-        if (samples == null || samples.length == 0) {
-            return "";
+        try {
+            stream.acceptWaveform(samples, 16000);
+
+            while (recognizer.isReady(stream)) {
+                recognizer.decode(stream);
+            }
+
+            return recognizer.getResult(stream).getText();
+
+        } catch (Throwable error) {
+
+            throw new IllegalStateException(
+                "Hitilafu wakati wa kuchakata sauti: " +
+                error.getClass().getSimpleName() +
+                " - " + error.getMessage(),
+                error
+            );
         }
-
-        stream.acceptWaveform(samples, SAMPLE_RATE);
-
-        while (recognizer.isReady(stream)) {
-            recognizer.decode(stream);
-        }
-
-        return recognizer.getResult(stream).getText();
     }
 
     public synchronized boolean isEndpoint() {
-        if (recognizer == null || stream == null) {
+
+        if (closed || recognizer == null || stream == null) {
             return false;
         }
 
@@ -120,21 +157,40 @@ public final class BookbotStreamingRecognizer {
     }
 
     public synchronized void resetStream() {
-        if (recognizer != null && stream != null) {
-            recognizer.reset(stream);
+
+        if (closed || recognizer == null || stream == null) {
+            return;
+        }
+
+        recognizer.reset(stream);
+    }
+
+    private void releaseResources() {
+
+        try {
+            if (stream != null) {
+                stream.release();
+                stream = null;
+            }
+        } catch (Throwable ignored) {
+        }
+
+        try {
+            if (recognizer != null) {
+                recognizer.release();
+                recognizer = null;
+            }
+        } catch (Throwable ignored) {
         }
     }
 
     public synchronized void close() {
 
-        if (stream != null) {
-            stream.release();
-            stream = null;
+        if (closed) {
+            return;
         }
 
-        if (recognizer != null) {
-            recognizer.release();
-            recognizer = null;
-        }
+        closed = true;
+        releaseResources();
     }
 }
