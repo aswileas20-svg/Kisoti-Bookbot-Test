@@ -13,9 +13,10 @@ import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
 
-import com.kisotis.bookbottest.recognition.SwahiliLexiconDecoder;
+import com.kisotis.bookbottest.recognition.BookbotModelDownloader;
+import com.kisotis.bookbottest.recognition.BookbotStreamingRecognizer;
 
-import java.io.IOException;
+import java.io.File;
 
 public class MainActivity extends Activity {
 
@@ -26,19 +27,21 @@ public class MainActivity extends Activity {
     private TextView transcript;
     private Button startButton;
 
+    private BookbotStreamingRecognizer recognizer;
+
+    private volatile boolean isRecording = false;
     private AudioRecord audioRecord;
     private Thread recordingThread;
 
-    private volatile boolean isRecording = false;
-
-    private SwahiliLexiconDecoder decoder;
+    private boolean modelReady = false;
+    private boolean loadingModel = false;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
 
         createInterface();
-        loadDecoder();
+        prepareModel();
     }
 
     private void createInterface() {
@@ -48,15 +51,18 @@ public class MainActivity extends Activity {
         layout.setPadding(24, 24, 24, 24);
 
         status = new TextView(this);
-        status.setText("Kisoti Bookbot Test - Loading...");
-
-        transcript = new TextView(this);
-        transcript.setText("Waiting for recognition...");
-        transcript.setTextSize(20);
+        status.setText("Kisoti Bookbot - Preparing model...");
+        status.setTextSize(16);
 
         startButton = new Button(this);
         startButton.setText("START LISTENING");
+        startButton.setEnabled(false);
         startButton.setOnClickListener(v -> checkPermission());
+
+        transcript = new TextView(this);
+        transcript.setText("Streaming phonemes will appear here.");
+        transcript.setTextSize(20);
+        transcript.setPadding(0, 24, 0, 24);
 
         layout.addView(status);
         layout.addView(startButton);
@@ -68,38 +74,93 @@ public class MainActivity extends Activity {
         setContentView(scroll);
     }
 
-    private void loadDecoder() {
+    private void prepareModel() {
 
-        try {
-            decoder = SwahiliLexiconDecoder.load(this);
-
-            status.setText(
-                    "Ready - Swahili lexicon loaded successfully"
-            );
-
-            transcript.setText(
-                    "Lexicon is available offline.\n"
-                    + "Bookbot recognizer is not connected yet."
-            );
-
-        } catch (IOException e) {
-
-            decoder = null;
-
-            status.setText("Lexicon loading failed");
-
-            transcript.setText(
-                    e.getMessage() == null
-                            ? "Could not load Swahili lexicon."
-                            : e.getMessage()
-            );
+        if (loadingModel || modelReady) {
+            return;
         }
+
+        loadingModel = true;
+        status.setText("Downloading Bookbot model...");
+
+        new Thread(() -> {
+
+            File modelDirectory = new File(
+                    getFilesDir(),
+                    "bookbot_model"
+            );
+
+            BookbotModelDownloader.download(
+                    modelDirectory,
+                    new BookbotModelDownloader.ProgressListener() {
+
+                        @Override
+                        public void onProgress(
+                                String file,
+                                int percent
+                        ) {
+                            runOnUiThread(() ->
+                                    status.setText(
+                                            "Downloading: " + file
+                                                    + "\n" + percent + "%"
+                                    )
+                            );
+                        }
+
+                        @Override
+                        public void onComplete(File directory) {
+
+                            try {
+                                recognizer =
+                                        new BookbotStreamingRecognizer(
+                                                directory
+                                        );
+
+                                runOnUiThread(() -> {
+                                    loadingModel = false;
+                                    modelReady = true;
+
+                                    status.setText(
+                                            "Bookbot model ready"
+                                    );
+
+                                    startButton.setEnabled(true);
+                                });
+
+                            } catch (Exception e) {
+                                showError(
+                                        "Recognizer initialization failed: "
+                                                + e.getMessage()
+                                );
+                            }
+                        }
+
+                        @Override
+                        public void onError(String message) {
+                            showError(
+                                    "Model download failed: " + message
+                            );
+                        }
+                    }
+            );
+
+        }).start();
+    }
+
+    private void showError(String message) {
+
+        runOnUiThread(() -> {
+            loadingModel = false;
+            modelReady = false;
+            status.setText(message);
+            startButton.setEnabled(false);
+        });
     }
 
     private void checkPermission() {
 
-        if (decoder == null) {
-            status.setText("Decoder is not ready.");
+        if (!modelReady) {
+            status.setText("Bookbot model is not ready.");
             return;
         }
 
@@ -107,12 +168,14 @@ public class MainActivity extends Activity {
                 != PackageManager.PERMISSION_GRANTED) {
 
             requestPermissions(
-                    new String[]{Manifest.permission.RECORD_AUDIO},
+                    new String[]{
+                            Manifest.permission.RECORD_AUDIO
+                    },
                     REQUEST_AUDIO
             );
 
         } else {
-            startRecording();
+            startListening();
         }
     }
 
@@ -120,8 +183,8 @@ public class MainActivity extends Activity {
     public void onRequestPermissionsResult(
             int requestCode,
             String[] permissions,
-            int[] results) {
-
+            int[] results
+    ) {
         super.onRequestPermissionsResult(
                 requestCode,
                 permissions,
@@ -132,14 +195,13 @@ public class MainActivity extends Activity {
                 && results.length > 0
                 && results[0] == PackageManager.PERMISSION_GRANTED) {
 
-            startRecording();
+            startListening();
         }
     }
 
-    private void startRecording() {
+    private void startListening() {
 
-        if (isRecording) {
-            stopRecording();
+        if (isRecording || recognizer == null) {
             return;
         }
 
@@ -150,88 +212,166 @@ public class MainActivity extends Activity {
         );
 
         if (minBuffer <= 0) {
-            status.setText("Invalid microphone buffer size.");
+            status.setText("Invalid microphone buffer.");
             return;
         }
 
+        int bufferSize = Math.max(
+                minBuffer * 2,
+                SAMPLE_RATE / 5
+        );
+
+        AudioRecord recorder = new AudioRecord(
+                MediaRecorder.AudioSource.MIC,
+                SAMPLE_RATE,
+                AudioFormat.CHANNEL_IN_MONO,
+                AudioFormat.ENCODING_PCM_16BIT,
+                bufferSize
+        );
+
+        if (recorder.getState()
+                != AudioRecord.STATE_INITIALIZED) {
+
+            recorder.release();
+            status.setText("Microphone initialization failed.");
+            return;
+        }
+
+        audioRecord = recorder;
+
         try {
+            recorder.startRecording();
+        } catch (Exception e) {
+            recorder.release();
+            audioRecord = null;
+            status.setText("Cannot start microphone: " + e.getMessage());
+            return;
+        }
 
-            audioRecord = new AudioRecord(
-                    MediaRecorder.AudioSource.MIC,
-                    SAMPLE_RATE,
-                    AudioFormat.CHANNEL_IN_MONO,
-                    AudioFormat.ENCODING_PCM_16BIT,
-                    minBuffer * 2
-            );
+        isRecording = true;
 
-            if (audioRecord.getState()
-                    != AudioRecord.STATE_INITIALIZED) {
+        startButton.setText("STOP LISTENING");
+        status.setText("Listening - Bookbot streaming");
 
-                status.setText("Microphone initialization failed");
-                audioRecord.release();
-                audioRecord = null;
-                return;
-            }
+        recordingThread = new Thread(() -> {
 
-            audioRecord.startRecording();
+            short[] shortBuffer = new short[1600];
 
-            isRecording = true;
-
-            startButton.setText("STOP LISTENING");
-            status.setText("Microphone active - capture test");
-
-            recordingThread = new Thread(() -> {
-
-                short[] buffer = new short[3200];
-
+            try {
                 while (isRecording) {
 
-                    int read = audioRecord.read(
-                            buffer,
+                    int read = recorder.read(
+                            shortBuffer,
                             0,
-                            buffer.length
+                            shortBuffer.length
                     );
 
-                    if (read < 0) {
+                    if (read > 0) {
+
+                        float[] audio = new float[read];
+
+                        for (int i = 0; i < read; i++) {
+                            audio[i] = shortBuffer[i] / 32768.0f;
+                        }
+
+                        String result =
+                                recognizer.acceptAudio(audio);
+
+                        if (result != null && !result.isEmpty()) {
+
+                            runOnUiThread(() -> {
+                                transcript.setText(result);
+                            });
+                        }
+
+                        if (recognizer.isEndpoint()) {
+
+                            String finalResult =
+                                    recognizer.getCurrentResult();
+
+                            recognizer.resetStream();
+
+                            if (finalResult != null
+                                    && !finalResult.isEmpty()) {
+
+                                runOnUiThread(() -> {
+                                    transcript.setText(
+                                            finalResult
+                                    );
+                                });
+                            }
+                        }
+
+                    } else if (read < 0) {
+                        runOnUiThread(() ->
+                                status.setText(
+                                        "Microphone read error: " + read
+                                )
+                        );
                         break;
                     }
-
-                    // Audio capture only.
-                    // Bookbot streaming recognition is not connected.
                 }
-            });
 
-            recordingThread.start();
+            } catch (Exception e) {
 
-        } catch (SecurityException | IllegalStateException e) {
+                runOnUiThread(() ->
+                        status.setText(
+                                "Streaming error: " + e.getMessage()
+                        )
+                );
 
-            status.setText("Microphone error: " + e.getMessage());
-            stopRecording();
-        }
+            } finally {
+
+                isRecording = false;
+
+                try {
+                    recorder.stop();
+                } catch (Exception ignored) {
+                }
+
+                recorder.release();
+
+                if (audioRecord == recorder) {
+                    audioRecord = null;
+                }
+
+                runOnUiThread(() -> {
+                    startButton.setText("START LISTENING");
+                    if (!isFinishing()) {
+                        status.setText("Listening stopped");
+                    }
+                });
+            }
+
+        });
+
+        recordingThread.start();
     }
 
-    private void stopRecording() {
+    private void stopListening() {
 
         isRecording = false;
 
-        if (audioRecord != null) {
+        AudioRecord recorder = audioRecord;
 
+        if (recorder != null) {
             try {
-                audioRecord.stop();
-            } catch (IllegalStateException ignored) {
+                recorder.stop();
+            } catch (Exception ignored) {
             }
-
-            audioRecord.release();
-            audioRecord = null;
         }
-
-        startButton.setText("START LISTENING");
-        status.setText("Stopped");
     }
 
     @Override
     protected void onDestroy() {
-        stopRecording();
+
+        stopListening();
+
+        if (recognizer != null) {
+            recognizer.close();
+            recognizer = null;
+        }
+
         super.onDestroy();
     }
 }
