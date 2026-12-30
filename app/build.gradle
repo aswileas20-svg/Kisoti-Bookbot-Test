@@ -1,6 +1,53 @@
+
+plugins {
+    id 'com.android.application'
+}
+
+android {
+    namespace 'com.kisotis.bookbottest'
+    compileSdk 35
+
+    defaultConfig {
+        applicationId 'com.kisotis.bookbottest'
+        minSdk 26
+        targetSdk 35
+
+        versionCode 1
+        versionName '1.0'
+
+        ndk {
+            abiFilters 'armeabi-v7a', 'arm64-v8a'
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}
+
 dependencies {
-    implementation('com.github.k2-fsa:sherpa-onnx:v1.13.5') {
-        exclude group: 'com.github.k2-fsa.sherpa-onnx',
-                module: 'sherpa-onnx-jvm'
+    implementation 'com.github.k2-fsa:sherpa-onnx:v1.13.5'
+}
+
+// Uchunguzi wa Sherpa-ONNX dependencies
+tasks.register("showSherpaDependencies") {
+    doLast {
+        configurations
+            .getByName("debugRuntimeClasspath")
+            .resolvedConfiguration
+            .resolvedArtifacts
+            .findAll {
+                it.moduleVersion.id.group
+                    .toLowerCase()
+                    .contains("sherpa")
+            }
+            .each {
+                println(
+                    "SHERPA ARTIFACT: " +
+                    it.moduleVersion.id +
+                    " | " + it.file
+                )
+            }
     }
 }
