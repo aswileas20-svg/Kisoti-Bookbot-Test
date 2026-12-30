@@ -1,1 +1,34 @@
 
+# word<TAB>phonemes<TAB>frequency
+habari	h ɑ ɓ ɑ ɾ i	100
+asante	ɑ s ɑ n t ɛ	100
+karibu	k ɑ ɾ i ɓ u	100
+sawa	s ɑ w ɑ	100
+samahani	s ɑ m ɑ h ɑ n i	50
+tafadhali	t ɑ f ɑ ð ɑ l i	50
+ndiyo	ⁿɗ i ɔ	100
+mimi	m i m i	100
+wewe	w ɛ w ɛ	100
+yeye	j ɛ j ɛ	100
+nini	n i n i	100
+wapi	w ɑ p i	50
+lini	l i n i	50
+nani	n ɑ n i	50
+sisi	s i s i	100
+mtoto	m t ɔ t ɔ	50
+mtu	m t u	50
+mama	m ɑ m ɑ	100
+baba	ɓ ɑ ɓ ɑ	100
+rafiki	ɾ ɑ f i k i	100
+maji	m ɑ ʄ i	50
+chakula	t͡ʃ ɑ k u l ɑ	100
+leo	l ɛ ɔ	100
+kesho	k ɛ ʃ ɔ	100
+jana	ʄ ɑ n ɑ	50
+ndani	ⁿɗ ɑ n i	50
+nje	ⁿɗ͡ʒ ɛ	50
+hapana	h ɑ p ɑ n ɑ	100
+asubuhi	ɑ s u ɓ u h i	50
+usiku	u s i k u	50
+sauti	s ɑ u t i	50
+mchana	m t͡ʃ ɑ n ɑ	50
