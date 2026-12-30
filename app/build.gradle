@@ -27,27 +27,5 @@ android {
 }
 
 dependencies {
-    implementation 'com.github.k2-fsa:sherpa-onnx:v1.13.5'
-}
-
-// Uchunguzi wa Sherpa-ONNX dependencies
-tasks.register("showSherpaDependencies") {
-    doLast {
-        configurations
-            .getByName("debugRuntimeClasspath")
-            .resolvedConfiguration
-            .resolvedArtifacts
-            .findAll {
-                it.moduleVersion.id.group
-                    .toLowerCase()
-                    .contains("sherpa")
-            }
-            .each {
-                println(
-                    "SHERPA ARTIFACT: " +
-                    it.moduleVersion.id +
-                    " | " + it.file
-                )
-            }
-    }
+    implementation 'com.github.k2-fsa.sherpa-onnx:sherpa-onnx:v1.13.5'
 }
